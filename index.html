@@ -1,0 +1,176 @@
+<!doctype html><html lang="ka"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SOL Desk · Phantom</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11171b;color:#eff4ed;font:16px system-ui,sans-serif}main{max-width:740px;margin:6vh auto;padding:20px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #49544e;padding-bottom:18px}strong{letter-spacing:.13em}small,label,p{color:#c1cbc8}.dot{color:#b4ed97}h1{font-size:clamp(28px,5vw,43px);margin-bottom:6px}section{padding:clamp(16px,4vw,30px);background:#1b2326;border:1px solid #394641;border-radius:16px;margin-top:20px}input,button,select{background:#12191c;color:#f1f5ee;padding:12px;border:1px solid #56635e;border-radius:8px;font:inherit}input{width:100%;margin:7px 0 16px}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}#preview,#sign{background:#bdeda5;color:#142311;font-weight:650}fieldset{border:0;padding:0;margin:20px 0}legend{margin-bottom:9px;color:#c1cbc8}.pct{display:flex;gap:6px}.pct button{flex:1}.pct [aria-pressed=true]{background:#354a39;border-color:#b9eaad}output,pre{display:block;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font:inherit}pre{background:#11191c;padding:16px;border-radius:8px;line-height:1.6}a{color:#b9eaad}details{margin-top:20px}summary{cursor:pointer}#wallet{overflow-wrap:anywhere}
+
+[hidden]{display:none!important}hr{border:0;border-top:1px solid #394641;margin:20px 0}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #b9eaad;outline-offset:3px}
+#status{margin-top:16px}select{max-width:100%}
+</style><main><header><strong>SOL DESK</strong><small class="dot">● Solana Mainnet</small></header><h1>ვაჭრობის პანელი</h1><p>ერთი საფულე · ხელით დადასტურება</p><section><div class="row"><small id="wallet">საფულე გათიშულია</small><button id="connect">Phantom-ის დაკავშირება</button></div><hr>
+<label for="mint">ტოკენის მისამართი (CA)</label><input id="mint" placeholder="Solana mint address" spellcheck="false" autocomplete="off">
+<label>მოქმედება <select id="side"><option value="buy">ყიდვა · SOL → ტოკენი</option><option value="sell">გაყიდვა · ტოკენი → SOL</option></select></label>
+<fieldset><legend>ბალანსის წილი</legend><div class="pct"><button aria-pressed="true">25%</button><button aria-pressed="false">50%</button><button aria-pressed="false">75%</button><button aria-pressed="false">100%</button></div></fieldset><small>ყიდვისას ხარჯებისთვის საფულეში რჩება მინიმუმ 0.005 SOL-ის რეზერვი, გარიგების ხარჯების ჩამოჭრამდე.</small>
+<details><summary>Solana RPC</summary><label>HTTPS RPC მისამართი<input id="rpcUrl" type="url" value="https://api.mainnet-beta.solana.com" autocomplete="off"></label></details><details><summary>Jupiter API გასაღები</summary><label>API key<input id="key" type="password" autocomplete="off"></label><a href="https://portal.jup.ag" target="_blank" rel="noreferrer">Jupiter Developer Portal</a></details>
+<hr><div class="row"><button id="preview" disabled>შეთავაზების ნახვა</button><button id="sign" hidden>Phantom-ში დადასტურება</button></div><pre id="quote" hidden></pre><output id="status" role="status">დასაწყებად დააკავშირე Phantom.</output><a id="receipt" target="_blank" rel="noreferrer" hidden>გარიგება Solscan-ზე ↗</a><button id="check" hidden>სტატუსის განახლება</button></section></main><script>'use strict';
+const el = id => document.getElementById(id);
+const SOL = 'So11111111111111111111111111111111111111112';
+const status = message => { el('status').textContent = message; };
+let provider, account, pending, percentage = 25, busy = false, revision = 0;
+const buttons = [...document.querySelectorAll('.pct button')];
+function controls() {
+  for (const control of [el('mint'), el('side'), el('key'), el('rpcUrl'), ...buttons]) control.disabled = busy;
+  el('connect').disabled = busy || Boolean(account);
+  el('preview').disabled = busy || !account;
+  el('sign').hidden = !pending;
+  el('sign').disabled = busy;
+}
+function invalidate() {
+  revision++;
+  pending = null;
+  el('quote').hidden = true;
+  controls();
+}
+function setAccount(next) {
+  account = next;
+  invalidate();
+  el('wallet').textContent = account?.address || 'საფულე გათიშულია';
+  status(account ? 'შეიყვანე CA და ნახე შეთავაზება.' : 'დააკავშირე Phantom.');
+}
+const registry = {register(...wallets) {
+  const found = wallets.find(w => w.name === 'Phantom' && w.features['solana:signTransaction']);
+  if (found && !provider) {
+    provider = found;
+    provider.features['standard:events'].on('change', change => {
+      if (change.accounts) setAccount(change.accounts[0]);
+    });
+  }
+  return () => {};
+}};
+window.addEventListener('wallet-standard:register-wallet', e => e.detail(registry));
+window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', {detail:registry}));
+async function action(callback) {
+  if (busy) return;
+  busy = true;
+  controls();
+  try { await callback(); }
+  catch (error) { status(error.message || String(error)); }
+  finally { busy = false; controls(); }
+}
+el('connect').onclick = () => action(async () => {
+  if (!provider) throw Error('გახსენი გვერდი ბრაუზერში, სადაც Phantom გაფართოება ჩართულია.');
+  const result = await provider.features['standard:connect'].connect();
+  setAccount(result.accounts[0]);
+});
+for (const button of buttons) button.onclick = () => {
+  percentage = parseInt(button.textContent, 10);
+  for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
+  invalidate();
+};
+for (const id of ['mint','key','side','rpcUrl']) el(id).oninput = invalidate;
+async function post(path, body) {
+  const headers = {'Content-Type':'application/json'};
+  if (path !== '/rpc' && el('key').value.trim()) headers['X-Api-Key'] = el('key').value.trim();
+  
+  const isRpc = path === '/rpc';
+  const url = isRpc ? new URL(el('rpcUrl').value.trim()) : new URL('https://api.jup.ag/swap/v2'+path);
+  if (url.protocol !== 'https:' || url.username || url.password) throw Error('შეიყვანე HTTPS RPC მისამართი.');
+  const options = {headers, credentials:'omit', referrerPolicy:'no-referrer', redirect:'error', signal:AbortSignal.timeout(35000)};
+  if (!path.startsWith('/order?')) {
+    options.method='POST';
+    options.body=JSON.stringify(body);
+  } else delete headers['Content-Type'];
+  const response = await fetch(url,options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.error) {
+    if ([401,403].includes(response.status) && path !== '/rpc') throw Error('Jupiter-მა წვდომა უარყო. შეამოწმე API გასაღები.');
+    throw Error(data.error?.message || data.errorMessage || String(data.error || 'HTTP '+response.status));
+  }
+  return data;
+}
+async function rpc(method, params) {
+  return (await post('/rpc', {jsonrpc:'2.0', id:1, method, params})).result.value;
+}
+function units(amount, decimals) {
+  const digits = BigInt(amount).toString().padStart(decimals+1,'0');
+  if (!decimals) return digits;
+  const tail = digits.slice(-decimals).replace(/0+$/,'');
+  return digits.slice(0,-decimals)+(tail ? '.'+tail : '');
+}
+function size(available, percent, buy) {
+  const spendable = available - (buy ? 5000000n : 0n);
+  return spendable > 0n ? spendable * BigInt(percent) / 100n : 0n;
+}
+el('preview').onclick = () => action(async () => {
+  invalidate();
+  const version = revision, owner = account.address, mint = el('mint').value.trim();
+  const buy = el('side').value === 'buy';
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint) || mint === SOL) throw Error('შეამოწმე ტოკენის CA.');
+  status('ბალანსისა და გაცვლის შეთავაზების შემოწმება…');
+  const chain = await post('/rpc',{jsonrpc:'2.0',id:1,method:'getGenesisHash',params:[]});
+  if (chain.result !== '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d') throw Error('აირჩიე Solana Mainnet RPC.');
+  const commitment = {commitment:'confirmed'};
+  const [sol, supply, accounts] = await Promise.all([
+    rpc('getBalance',[owner,commitment]),rpc('getTokenSupply',[mint,commitment]),
+    buy ? [] : rpc('getTokenAccountsByOwner',[owner,{mint},{...commitment,encoding:'jsonParsed'}])
+  ]);
+  if (!Number.isSafeInteger(sol)) throw Error('SOL ბალანსის ზუსტად წაკითხვა ვერ მოხერხდა.');
+  const balance = buy ? BigInt(sol) : accounts.reduce((sum,a) => sum+BigInt(a.account.data.parsed.info.tokenAmount.amount),0n);
+  const amount = size(balance,percentage,buy);
+  if (!amount) throw Error('არჩეული პროცენტისთვის ხელმისაწვდომი ბალანსი არასაკმარისია.');
+  const inputMint = buy ? SOL : mint, outputMint = buy ? mint : SOL;
+  const query = new URLSearchParams({inputMint,outputMint,amount:String(amount),taker:owner,slippageBps:'100'});
+  const order = await post('/order?'+query,{});
+  if (version !== revision) throw Error('საფულე შეიცვალა. ხელახლა ნახე შეთავაზება.');
+  if (!order.transaction || !order.requestId) throw Error(order.errorMessage || 'ამ ტოკენისთვის შესრულებადი შეთავაზება არ მოიძებნა.');
+  if (order.inputMint !== inputMint || order.outputMint !== outputMint || BigInt(order.inAmount) !== amount || BigInt(order.outAmount)<=0n) throw Error('შეთავაზება მოთხოვნას არ ემთხვევა.');
+  const inDecimals = buy ? 9 : supply.decimals, outDecimals = buy ? supply.decimals : 9;
+  const inputUnit = buy ? ' SOL' : ' ტოკენი', outputUnit = buy ? ' ტოკენი' : ' SOL';
+  el('quote').textContent = [
+    'ბალანსი    '+units(balance,inDecimals)+inputUnit,
+    'გაცემა    '+units(amount,inDecimals)+inputUnit+' ('+percentage+'%)',
+    'სავარაუდოდ მიიღებ    '+units(order.outAmount,outDecimals)+outputUnit,
+    'ფასის დაშვებული გადახრა    1%',
+    'ტოკენი    '+mint
+  ].join('\n');
+  pending = {order,owner,expires:Date.now()+25000};
+  el('quote').hidden = false;
+  status('გადაამოწმე თანხები და დაადასტურე Phantom-ში.');
+});
+el('sign').onclick = () => action(async () => {
+  el('receipt').hidden=true; el('check').hidden=true;
+  const ticket = pending;
+  pending = null;
+  if (!ticket || Date.now()>ticket.expires || account?.address!==ticket.owner) throw Error('განაახლე შეთავაზება.');
+  const version = revision;
+  status('ველოდებით შენს ხელმოწერას Phantom-ში…');
+  const transaction = Uint8Array.from(atob(ticket.order.transaction), c=>c.charCodeAt(0));
+  const [signed] = await provider.features['solana:signTransaction'].signTransaction({account,chain:'solana:mainnet',transaction});
+  if (version!==revision || Date.now()>ticket.expires) throw Error('შეთავაზება შეიცვალა ან ვადა გავიდა. განაახლე შეთავაზება.');
+  status('გარიგება იგზავნება…');
+  let result;
+  try {
+    result = await post('/execute',{signedTransaction:btoa(String.fromCharCode(...signed.signedTransaction)),requestId:ticket.order.requestId});
+  } catch (error) {
+    throw Error('შესრულების სტატუსი დაუდგენელია. გამეორებამდე შეამოწმე Phantom-ის ისტორია. '+error.message);
+  }
+  if (result.signature && /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(result.signature)) {
+    el('receipt').href='https://solscan.io/tx/'+result.signature;
+    el('receipt').hidden=false;
+    el('check').hidden=false;
+  }
+  if (result.status!=='Success') throw Error(result.error || 'გარიგება ვერ დადასტურდა. შეამოწმე Phantom-ის ისტორია.');
+  if (!result.signature || !/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(result.signature)) throw Error('ხელმოწერა არ დაბრუნდა. შეამოწმე Phantom-ის ისტორია.');
+  await checkReceipt();
+});
+
+async function checkReceipt(){
+  const signature = new URL(el('receipt').href).pathname.split('/').pop();
+  status('ქსელში სტატუსის შემოწმება…');
+  try {
+    const [item] = await rpc('getSignatureStatuses',[[signature],{searchTransactionHistory:true}]);
+    if (item?.err) status('ქსელში შესრულება ვერ მოხერხდა. დეტალები იხილე Solscan-ზე.');
+    else if (['confirmed','finalized'].includes(item?.confirmationStatus)) status('ქსელმა გარიგება დაადასტურა.');
+    else status('სტატუსი ჯერ დაუდასტურებელია. ხელახლა შეამოწმე სტატუსი.');
+  } catch { status('RPC-ის პასუხი მიუწვდომელია. შეამოწმე Solscan-ზე.'); }
+}
+el('check').onclick=()=>action(checkReceipt);
+</script></html>
